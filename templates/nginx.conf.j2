@@ -1,0 +1,37 @@
+worker_processes auto;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    log_format swift '$time_iso8601 | $status | ${request_time}s | $upstream_addr | $request';
+
+    access_log /var/log/nginx/access.log swift;
+
+    server {
+        listen {{ nginx.port }};
+        server_name _;
+
+        proxy_read_timeout {{ nginx.proxy_timeout }};
+        proxy_connect_timeout {{ nginx.proxy_timeout }};
+        proxy_send_timeout {{ nginx.proxy_timeout }};
+
+        add_header X-Deployed-By "swiftdeploy";
+
+        location / {
+            proxy_pass http://service:{{ services.port }};
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Mode $upstream_http_x_mode;
+        }
+
+        error_page 502 503 504 /error.json;
+
+        location = /error.json {
+            default_type application/json;
+            return 200 '{"error":"upstream failure","code":"$status","service":"swiftdeploy","contact":"{{ nginx.contact }}"}';
+        }
+    }
+}
