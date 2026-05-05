@@ -1,37 +1,55 @@
-worker_processes auto;
+log_format swiftdeploy '$time_iso8601 | $status | ${request_time}s | $upstream_addr | $request';
 
-events {
-    worker_connections 1024;
+upstream app_backend {
+    server app:{{ services.port }};
+    keepalive 16;
 }
 
-http {
-    log_format swift '$time_iso8601 | $status | ${request_time}s | $upstream_addr | $request';
+server {
+    listen {{ nginx.port }};
 
-    access_log /var/log/nginx/access.log swift;
+    # Use Docker's embedded DNS so nginx re-resolves the 'app' hostname
+    # after a container recreation (e.g. promote canary/stable).
+    resolver 127.0.0.11 valid=10s ipv6=off;
 
-    server {
-        listen {{ nginx.port }};
-        server_name _;
+    access_log /var/log/nginx/access.log swiftdeploy;
+    error_log  /var/log/nginx/error.log warn;
 
-        proxy_read_timeout {{ nginx.proxy_timeout }};
-        proxy_connect_timeout {{ nginx.proxy_timeout }};
-        proxy_send_timeout {{ nginx.proxy_timeout }};
+    proxy_connect_timeout {{ nginx.proxy_timeout }}s;
+    proxy_read_timeout    {{ nginx.proxy_timeout }}s;
+    proxy_send_timeout    {{ nginx.proxy_timeout }}s;
 
-        add_header X-Deployed-By "swiftdeploy";
+    add_header X-Deployed-By swiftdeploy always;
 
-        location / {
-            proxy_pass http://service:{{ services.port }};
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Mode $upstream_http_x_mode;
-        }
+    location / {
+        proxy_pass http://app_backend;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP        $remote_addr;
+        proxy_set_header X-Forwarded-For  $proxy_add_x_forwarded_for;
+        proxy_pass_header X-Mode;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
 
-        error_page 502 503 504 /error.json;
+    error_page 502 @err_502;
+    error_page 503 @err_503;
+    error_page 504 @err_504;
 
-        location = /error.json {
-            default_type application/json;
-            return 200 '{"error":"upstream failure","code":"$status","service":"swiftdeploy","contact":"{{ nginx.contact }}"}';
-        }
+    location @err_502 {
+        default_type application/json;
+        add_header X-Deployed-By swiftdeploy always;
+        return 502 '{"error":"Bad Gateway","code":502,"service":"swiftdeploy","contact":"admin@swiftdeploy.local"}';
+    }
+
+    location @err_503 {
+        default_type application/json;
+        add_header X-Deployed-By swiftdeploy always;
+        return 503 '{"error":"Service Unavailable","code":503,"service":"swiftdeploy","contact":"admin@swiftdeploy.local"}';
+    }
+
+    location @err_504 {
+        default_type application/json;
+        add_header X-Deployed-By swiftdeploy always;
+        return 504 '{"error":"Gateway Timeout","code":504,"service":"swiftdeploy","contact":"admin@swiftdeploy.local"}';
     }
 }

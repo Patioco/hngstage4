@@ -1,18 +1,19 @@
 services:
   image: swift-deploy-1-node:latest
   port: 3000
-  mode: stable
+  mode: canary
   version: "1.0.0"
-  app_port: 3000
-  health_path: /healthz
-  log_volume: swiftdeploy-logs
+  restart_policy: unless-stopped
 
 nginx:
   image: nginx:latest
   port: 8080
-  proxy_timeout: 30s
-  contact: "devops@example.com"
+  proxy_timeout: 30
 
 network:
   name: swiftdeploy-net
   driver_type: bridge
+
+volumes:
+  app_logs: swiftdeploy-app-logs
+  nginx_logs: swiftdeploy-nginx-logs

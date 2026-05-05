@@ -1,0 +1,6 @@
+swiftdeploy text eol=lf
+app/main.py text eol=lf
+templates/* text eol=lf
+*.yaml text eol=lf
+*.j2 text eol=lf
+Dockerfile text eol=lf
